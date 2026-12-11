@@ -65,7 +65,7 @@ Each period is saved locally the first time it is seen, so `history` grows with 
 
 1. Log in at <https://www.mast.co.il> and open your water consumption page.
 2. Open browser DevTools → **Console** and run
-   `copy(JSON.parse(localStorage.getItem('user')||'{}').token)`. Chrome and Firefox may ask you to type
+   `copy(JSON.parse(localStorage.getItem('user')).token)`. Chrome and Firefox may ask you to type
    `allow pasting` before pasting the snippet. Paste the copied value into **Session token** in the
    integration, then clear your clipboard. Home Assistant obtains a JWT and lists your water cards.
 3. Choose your water card if the account has more than one.
