@@ -104,8 +104,8 @@ pick the water card; to change them later, open **Settings → Devices & service
 - **Residents**: the number of residents shown on your bill. Some households get a larger allowance (for
   example with certain disability benefits); the bill shows that as more residents. `0` turns cost off.
 - **Low rate** and **High rate** (ILS per m³, VAT and sewage included). The defaults are the national rates
-  in force from January 2026, 8.51 and 15.62. The Water Authority changes the rates from time to time (9.00
-  and 16.52 are approved from January 2027), so check your bill and update them here when they change.
+  from January 2026, 8.51 and 15.62. The rates change from time to time; the Water Authority lists the current
+  ones on its [rates page](https://www.gov.il/he/pages/rates_general1). Update them here when they change.
 
 For each day the integration adds up your usage since the start of the current billing period. Usage up to
 the allowance costs the low rate, and anything above it the high rate. Billing periods come from your bills

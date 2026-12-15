@@ -25,6 +25,7 @@ from custom_components.mast_water.const import (
     CONF_RESIDENTS,
     CONF_USER_TOKEN,
     DOMAIN,
+    RATES_URL,
     RESUME_URL,
     VALIDATE_URL,
 )
@@ -166,6 +167,7 @@ async def test_daily_corporation_is_not_marked_billing_only(
         # Daily readings can be priced, so setup asks for the tariff next.
         assert result["type"] is FlowResultType.FORM
         assert result["step_id"] == "cost"
+        assert result["description_placeholders"] == {"rates_url": RATES_URL}
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
             {CONF_RESIDENTS: 3.0, CONF_LOW_RATE: 8.51, CONF_HIGH_RATE: 15.62},

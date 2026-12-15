@@ -32,8 +32,8 @@
         },
         "data_description": {
           "residents": "Sets the low-rate allowance. Some households, for example with certain disability benefits, get a larger allowance, which shows on the bill as more residents.",
-          "low_rate": "Price per m³ within the allowance.",
-          "high_rate": "Price per m³ above the allowance."
+          "low_rate": "Price per m³ within the allowance, including VAT and sewage. Current rates: [Water Authority rates]({rates_url}).",
+          "high_rate": "Price per m³ above the allowance, including VAT and sewage. Current rates: [Water Authority rates]({rates_url})."
         }
       },
       "reconfigure": {
@@ -81,8 +81,8 @@
         },
         "data_description": {
           "residents": "Sets the low-rate allowance. Some households, for example with certain disability benefits, get a larger allowance, which shows on the bill as more residents.",
-          "low_rate": "Price per m³ within the allowance.",
-          "high_rate": "Price per m³ above the allowance."
+          "low_rate": "Price per m³ within the allowance, including VAT and sewage. Current rates: [Water Authority rates]({rates_url}).",
+          "high_rate": "Price per m³ above the allowance, including VAT and sewage. Current rates: [Water Authority rates]({rates_url})."
         }
       }
     },

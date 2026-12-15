@@ -49,6 +49,7 @@ from .const import (
     DEFAULT_HIGH_RATE,
     DEFAULT_LOW_RATE,
     DOMAIN,
+    RATES_URL,
 )
 from .helpers import Card, token_expiry
 
@@ -369,7 +370,11 @@ class MastConfigFlow(ConfigFlow, domain=DOMAIN):
                 data=self._entry_data,
                 options=_cost_options(user_input),
             )
-        return self.async_show_form(step_id="cost", data_schema=_cost_schema({}))
+        return self.async_show_form(
+            step_id="cost",
+            data_schema=_cost_schema({}),
+            description_placeholders={"rates_url": RATES_URL},
+        )
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -518,5 +523,7 @@ class MastOptionsFlow(OptionsFlowWithReload):
         if user_input is not None:
             return self.async_create_entry(data=_cost_options(user_input))
         return self.async_show_form(
-            step_id="init", data_schema=_cost_schema(self.config_entry.options)
+            step_id="init",
+            data_schema=_cost_schema(self.config_entry.options),
+            description_placeholders={"rates_url": RATES_URL},
         )

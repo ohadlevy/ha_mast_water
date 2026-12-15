@@ -32,6 +32,7 @@ from custom_components.mast_water.const import (
     DEFAULT_HIGH_RATE,
     DEFAULT_LOW_RATE,
     DOMAIN,
+    RATES_URL,
 )
 from custom_components.mast_water.coordinator import _cost_metadata
 from custom_components.mast_water.helpers import (
@@ -265,6 +266,7 @@ async def test_enabling_cost_prices_the_imported_history(
 
         result = await hass.config_entries.options.async_init(entry.entry_id)
         assert result["type"] is FlowResultType.FORM
+        assert result["description_placeholders"] == {"rates_url": RATES_URL}
         defaults = {key.schema: key.default() for key in result["data_schema"].schema}
         assert defaults == {
             CONF_RESIDENTS: 0,
