@@ -20,6 +20,18 @@ CONF_COMPANY_ID = "company_id"
 # (WaterMeter/* answers 401 "Company Not valid"); such entries never ask for daily readings.
 CONF_BILLING_ONLY = "billing_only"
 
+# Options for the tiered cost statistic. Cost tracking is off while residents is 0.
+CONF_RESIDENTS = "residents"
+CONF_LOW_RATE = "low_rate"
+CONF_HIGH_RATE = "high_rate"
+# National household rates from January 2026 (ILS per m3, VAT and sewage included),
+# used only as defaults: users update them in the options when the rates change.
+DEFAULT_LOW_RATE = 8.51
+DEFAULT_HIGH_RATE = 15.62
+COST_UNIT = "ILS"
+# The Water Authority's page listing the current national rates.
+RATES_URL = "https://www.gov.il/he/pages/rates_general1"
+
 # 110 = Mei Raanana (from the X-CompanyId header the MAST web app sends)
 DEFAULT_COMPANY_ID = "110"
 
