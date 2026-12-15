@@ -24,7 +24,7 @@
       },
       "cost": {
         "title": "Water cost",
-        "description": "Price each day's water usage for the Energy dashboard. Each resident gets 3.5 m³ a month at the low rate (7 m³ on a two-month bill); usage above that allowance is charged at the high rate, counted from the start of each billing period. Enter the number of residents shown on your bill, or 0 to turn cost tracking off. The defaults are the national rates from January 2026, including VAT and sewage; rates are updated every January.",
+        "description": "Price each day's water usage for the Energy dashboard. Each resident gets 3.5 m³ a month at the low rate, and every home gets at least 7 m³ a month; usage above that allowance is charged at the high rate, counted from the start of each billing period. Enter the number of residents shown on your bill, or 0 to turn cost tracking off. The defaults are the national rates from January 2026, including VAT and sewage; update them here when the rates change.",
         "data": {
           "residents": "Residents (as shown on the bill)",
           "low_rate": "Low rate",
@@ -73,7 +73,7 @@
     "step": {
       "init": {
         "title": "Water cost",
-        "description": "Price each day's water usage for the Energy dashboard. Each resident gets 3.5 m³ a month at the low rate (7 m³ on a two-month bill); usage above that allowance is charged at the high rate, counted from the start of each billing period. Enter the number of residents shown on your bill, or 0 to turn cost tracking off. The defaults are the national rates from January 2026, including VAT and sewage; rates are updated every January.",
+        "description": "Price each day's water usage for the Energy dashboard. Each resident gets 3.5 m³ a month at the low rate, and every home gets at least 7 m³ a month; usage above that allowance is charged at the high rate, counted from the start of each billing period. Enter the number of residents shown on your bill, or 0 to turn cost tracking off. The defaults are the national rates from January 2026, including VAT and sewage; update them here when the rates change.",
         "data": {
           "residents": "Residents (as shown on the bill)",
           "low_rate": "Low rate",

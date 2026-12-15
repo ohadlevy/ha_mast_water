@@ -24,8 +24,9 @@ CONF_BILLING_ONLY = "billing_only"
 CONF_RESIDENTS = "residents"
 CONF_LOW_RATE = "low_rate"
 CONF_HIGH_RATE = "high_rate"
-# National household rates from January 2026 (ILS per m3, VAT and sewage included).
-# They are updated every January; users can change them in the options.
+# National household rates in force from January 2026 (ILS per m3, VAT and sewage
+# included). The Water Authority changes them from time to time (9.00 and 16.52 are
+# approved from January 2027); users can change them in the options.
 DEFAULT_LOW_RATE = 8.51
 DEFAULT_HIGH_RATE = 15.62
 COST_UNIT = "ILS"

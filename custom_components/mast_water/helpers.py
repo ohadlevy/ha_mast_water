@@ -238,8 +238,10 @@ def build_rows(
 
 # ------------------------------------------------------------------ tiered cost
 
-# Each resident gets 3.5 m3 a month at the low rate (7 m3 on a two-month bill).
+# Each resident gets 3.5 m3 a month at the low rate (7 m3 on a two-month bill), and
+# every home gets at least 7 m3 a month, whatever the number of residents.
 MONTHLY_ALLOWANCE_PER_RESIDENT = 3.5
+MIN_MONTHLY_ALLOWANCE = 7.0
 _DAYS_PER_MONTH = 30.44
 _DEFAULT_PERIOD_DAYS = 61  # most corporations bill every two months
 
@@ -254,7 +256,10 @@ class Tariff:
 
     def allowance(self, months: int) -> float:
         """Low-rate allowance (m3) for a billing period of ``months`` months."""
-        return MONTHLY_ALLOWANCE_PER_RESIDENT * self.residents * months
+        monthly = max(
+            MONTHLY_ALLOWANCE_PER_RESIDENT * self.residents, MIN_MONTHLY_ALLOWANCE
+        )
+        return monthly * months
 
 
 @dataclass(frozen=True)

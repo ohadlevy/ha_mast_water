@@ -96,14 +96,16 @@ currency to ILS (Settings → System → General) so the cost shows in shekels.
 
 ## Water cost
 
-Household water in Israel has two rates. Each resident gets 3.5 m³ a month at the low rate (7 m³ on a
-two-month bill), and anything above that is billed at the high rate. Setup asks for the following after you
+Household water in Israel has two rates. Each resident gets 3.5 m³ a month at the low rate, and every home
+gets at least 7 m³ a month whatever the number of residents (so one or two residents get 14 m³ on a two-month
+bill). Anything above that allowance is billed at the high rate. Setup asks for the following after you
 pick the water card; to change them later, open **Settings → Devices & services → MAST Water → Configure**:
 
 - **Residents**: the number of residents shown on your bill. Some households get a larger allowance (for
   example with certain disability benefits); the bill shows that as more residents. `0` turns cost off.
 - **Low rate** and **High rate** (ILS per m³, VAT and sewage included). The defaults are the national rates
-  from January 2026, 8.51 and 15.62. Rates are updated every January, so update them here when they change.
+  in force from January 2026, 8.51 and 15.62. The Water Authority changes the rates from time to time (9.00
+  and 16.52 are approved from January 2027), so check your bill and update them here when they change.
 
 For each day the integration adds up your usage since the start of the current billing period. Usage up to
 the allowance costs the low rate, and anything above it the high rate. Billing periods come from your bills
@@ -113,7 +115,9 @@ any bill, calendar months are used.
 
 When cost is first turned on, the meter history already imported is priced too. Changing the rates applies
 from the next imported day; earlier days keep the price they were imported with. Setting residents to 0 and
-back again reprices the whole history.
+back again deletes the cost statistic and prices the meter history again from zero, using the current rates.
+Only the last two years of meter history are repriced, so on an older install the cost history then starts
+two years back.
 
 The result is an estimate. Your share of the building's shared usage appears on the bill but not in the
 daily readings, so it is not included, and fixed charges are not either. If a bill closes on a different day

@@ -495,7 +495,9 @@ class MastCoordinator(DataUpdateCoordinator[MastData]):
         On the first run with a tariff the meter history already in the recorder is
         priced too, so the cost has the same history as the meter. Rate changes apply
         from the next imported day; turning cost tracking off forgets the cost anchor,
-        so turning it back on prices the whole history again.
+        so turning it back on clears the old cost statistic and prices the history
+        again from zero. Without the clear, cost rows older than the repriced history
+        would keep their old, higher totals and the dashboard would show a drop.
         """
         if self._tariff is None:
             if stored.pop("cost", None) is not None:
@@ -511,6 +513,10 @@ class MastCoordinator(DataUpdateCoordinator[MastData]):
                 if row.get("state") is not None
             ]
             readings = older + readings
+        if anchor is None:
+            get_instance(self.hass).async_clear_statistics(
+                [cost_statistic_id(self._card)]
+            )
         rows, anchor = build_cost_rows(
             readings, dt_util.DEFAULT_TIME_ZONE, self._tariff, periods, anchor
         )

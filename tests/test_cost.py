@@ -6,7 +6,11 @@ from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
-from homeassistant.components.recorder.statistics import statistics_during_period
+from homeassistant.components.recorder.models import StatisticData
+from homeassistant.components.recorder.statistics import (
+    async_add_external_statistics,
+    statistics_during_period,
+)
 from homeassistant.components.recorder.util import get_instance
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -29,6 +33,7 @@ from custom_components.mast_water.const import (
     DEFAULT_LOW_RATE,
     DOMAIN,
 )
+from custom_components.mast_water.coordinator import _cost_metadata
 from custom_components.mast_water.helpers import (
     BillingPeriod,
     CostAnchor,
@@ -111,29 +116,38 @@ def _days(values: list[float], first: date = date(2026, 8, 17)) -> list[Reading]
     return [Reading(first + timedelta(days=i), v) for i, v in enumerate(values)]
 
 
+def test_allowance_per_resident_with_a_minimum_per_home():
+    assert Tariff(4, 1.0, 2.0).allowance(1) == pytest.approx(14.0)
+    assert Tariff(3, 1.0, 2.0).allowance(2) == pytest.approx(21.0)
+    # Every home gets at least 7 m3 a month, so one or two residents get the same.
+    assert Tariff(2, 1.0, 2.0).allowance(1) == pytest.approx(7.0)
+    assert Tariff(1, 1.0, 2.0).allowance(1) == pytest.approx(7.0)
+    assert Tariff(1, 1.0, 2.0).allowance(2) == pytest.approx(14.0)
+
+
 def test_cost_splits_usage_at_the_allowance():
-    tariff = Tariff(1, 10.0, 20.0)  # 7 m3 per two-month period
+    tariff = Tariff(1, 10.0, 20.0)  # the 7 m3 monthly minimum: 14 m3 per two months
     # Period closes 08-18; the next one starts on 08-19 with nothing used yet.
-    data = _days([100.0, 101.0, 105.0, 110.0, 111.0])
+    data = _days([100.0, 101.0, 105.0, 117.0, 121.0])
     rows, anchor = build_cost_rows(data, UTC, tariff, [bill(date(2026, 8, 18))], None)
     assert [r.sum for r in rows] == pytest.approx(
         [
             0.0,  # zero point
             10.0,  # 08-18: 1 m3, old period
-            50.0,  # 08-19: 4 m3, new period (4 of 7 used)
-            50.0 + 3 * 10 + 2 * 20,  # 08-20: 5 m3, 3 low then 2 high
-            120.0 + 20,  # 08-21: allowance used up
+            50.0,  # 08-19: 4 m3, new period (4 of 14 used)
+            50.0 + 10 * 10 + 2 * 20,  # 08-20: 12 m3, 10 low then 2 high
+            190.0 + 4 * 20,  # 08-21: allowance used up
         ]
     )
     assert all(r.state == r.sum for r in rows)
     assert anchor == CostAnchor(
-        date(2026, 8, 21), 111.0, 140.0, date(2026, 10, 18), 10.0
+        date(2026, 8, 21), 121.0, 270.0, date(2026, 10, 18), 20.0
     )
 
 
 def test_cost_continues_from_anchor_and_ignores_decreases():
-    tariff = Tariff(2, 1.0, 3.0)  # 14 m3 per period
-    anchor = CostAnchor(date(2026, 9, 1), 500.0, 42.0, date(2026, 10, 18), 13.0)
+    tariff = Tariff(4, 1.0, 3.0)  # 14 m3 a month, 28 m3 per two-month period
+    anchor = CostAnchor(date(2026, 9, 1), 500.0, 42.0, date(2026, 10, 18), 27.0)
     data = [
         Reading(date(2026, 8, 31), 499.0),  # before the anchor: skipped
         Reading(date(2026, 9, 1), 500.0),
@@ -144,7 +158,7 @@ def test_cost_continues_from_anchor_and_ignores_decreases():
     assert [r.sum for r in rows] == pytest.approx([46.0, 46.0])
     assert rows[0].start == datetime(2026, 9, 2, tzinfo=UTC)
     assert anchor.reading == 10.0
-    assert anchor.period_usage == pytest.approx(15.0)
+    assert anchor.period_usage == pytest.approx(29.0)
 
 
 def test_rate_changes_apply_forward():
@@ -184,13 +198,15 @@ def make_entry(options: dict | None = None, **data) -> MockConfigEntry:
 
 
 def billing_patch():
-    """A bill closing on the fourth reading day; later days fall in the next period."""
+    """A monthly bill closing on the fourth reading day; later days fall in the next
+    period."""
     end = readings()[3].day
-    return patch(f"{API}.async_get_billing_periods", return_value=[bill(end)])
+    return patch(f"{API}.async_get_billing_periods", return_value=[bill(end, 30)])
 
 
 # Deltas from tests.test_integration.readings(): days 1-3 are 3.336 m3 in the billed
-# period, days 4-11 are 8.528 m3 in the next one (7 low, 1.528 high).
+# period, days 4-11 are 8.528 m3 in the next one (7 low, 1.528 high: one resident
+# gets the 7 m3 monthly minimum).
 EXPECTED_COST = 3.336 * 10 + 7 * 10 + 1.528 * 20
 
 
@@ -296,6 +312,59 @@ async def test_disabling_cost_forgets_the_anchor(hass: HomeAssistant, hass_stora
         assert await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done()
     assert "cost" not in hass_storage[f"{DOMAIN}.{CARD}"]["data"]
+
+
+async def _cost_rows(hass: HomeAssistant) -> list:
+    start = datetime.combine(readings()[0].day, datetime.min.time(), dt_util.UTC)
+    found = await get_instance(hass).async_add_executor_job(
+        statistics_during_period,
+        hass,
+        start - timedelta(days=30),
+        None,
+        {COST_ID},
+        "hour",
+        None,
+        {"sum"},
+    )
+    return found.get(COST_ID, [])
+
+
+async def test_reenabling_cost_clears_the_old_statistic(
+    hass: HomeAssistant, hass_storage
+):
+    """Turning cost off and on reprices from zero, so stale older rows must go."""
+    entry = make_entry(TARIFF)
+    with patch(f"{API}.async_get_readings", fake_get_readings), billing_patch():
+        await setup_entry(hass, entry)
+        await async_wait_recording_done(hass)
+        # A row older than the meter history, as on an install older than the
+        # repriced window: its total is higher than anything repriced from zero.
+        old_start = datetime.combine(
+            readings()[0].day - timedelta(days=10), datetime.min.time(), dt_util.UTC
+        )
+        async_add_external_statistics(
+            hass,
+            _cost_metadata(CARD),
+            [StatisticData(start=old_start, state=999.0, sum=999.0)],
+        )
+        await async_wait_recording_done(hass)
+        assert len(await _cost_rows(hass)) == 13
+
+        for options in ({**TARIFF, CONF_RESIDENTS: 0}, TARIFF):
+            hass.config_entries.async_update_entry(entry, options=options)
+            assert await hass.config_entries.async_reload(entry.entry_id)
+            await hass.async_block_till_done()
+            await async_wait_recording_done(hass)
+
+    rows = await _cost_rows(hass)
+    assert len(rows) == 12
+    assert (
+        rows[0]["start"]
+        == datetime.combine(
+            readings()[0].day, datetime.min.time(), dt_util.DEFAULT_TIME_ZONE
+        ).timestamp()
+    )
+    assert rows[-1]["sum"] == pytest.approx(EXPECTED_COST)
 
 
 async def test_cost_failure_does_not_break_the_meter(hass: HomeAssistant, hass_storage):
