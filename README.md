@@ -39,6 +39,8 @@ water page, and retries.
 |---|---|
 | Statistic `mast_water:meter_<card>` ("MAST water meter", m³) | The full history. **Use this in the Energy dashboard.** |
 | Statistic `mast_water:cost_<card>` ("MAST water cost", ILS) | Optional: the cost of that usage at the tiered household rates (see [Water cost](#water-cost)) |
+| Statistics `mast_water:meter_low_<card>` / `meter_high_<card>` (m³) and `cost_low_<card>` / `cost_high_<card>` (ILS) | Optional: the same usage and cost split by rate, to show the two rates as two water sources (see [Showing the two rates](#showing-the-two-rates)) |
+| Sensor *Low-rate water left this period* | With cost on: low-rate allowance left in the current billing period (m³). Attributes: `period_start`, `period_end`, `allowance`, `used` |
 | Sensor *Meter reading* | Latest cumulative reading (m³) |
 | Sensor *Latest daily usage* | Difference between the two most recent daily readings (m³) |
 | Sensor *Last billing period end* | Date the latest billed period closed, i.e. where the next billing period starts. Attributes: `year`, `period`, `days`, `total_usage`, `water_price`, `sewage_price`, and `history` (every billed period, oldest first, for charts) |
@@ -94,6 +96,21 @@ To track cost as well, turn on [Water cost](#water-cost), then in the same water
 tracking the total costs** → **MAST water cost** (the `mast_water:cost_<card>` statistic). Set Home Assistant's
 currency to ILS (Settings → System → General) so the cost shows in shekels.
 
+### Showing the two rates
+
+With cost on, the usage and cost are also split by rate. To see on which day you went over the low-rate
+allowance, add two water sources instead of the single meter:
+
+1. **MAST water meter (low rate)** (`mast_water:meter_low_<card>`), with total costs **MAST water cost (low
+   rate)** (`mast_water:cost_low_<card>`).
+2. **MAST water meter (high rate)** (`mast_water:meter_high_<card>`), with total costs **MAST water cost (high
+   rate)** (`mast_water:cost_high_<card>`).
+
+The water graph then stacks the two rates in their own colours, and the sources table shows the usage and cost
+of each. Together they add up to the meter and the total cost, so don't add **MAST water meter** as well, or
+the usage is counted twice. The *Low-rate water left this period* sensor shows how close the current period
+is to the high rate.
+
 ## Water cost
 
 Household water in Israel has two rates. Each resident gets 3.5 m³ a month at the low rate, and every home
@@ -115,7 +132,8 @@ any bill, calendar months are used.
 
 When cost is first turned on, the meter history already imported is priced too. Changing the rates applies
 from the next imported day; earlier days keep the price they were imported with. Setting residents to 0 and
-back again deletes the cost statistic and prices the meter history again from zero, using the current rates.
+back again deletes the cost statistics and prices the meter history again from zero, using the current rates.
+Upgrading from 0.7.0 does the same once, so that the per-rate statistics get the history too.
 Only the last two years of meter history are repriced, so on an older install the cost history then starts
 two years back.
 
@@ -170,8 +188,8 @@ logger:
 
 ## Reset history
 
-Remove the integration, delete the `mast_water:meter_<card>` statistic (and `mast_water:cost_<card>`, if you
-used cost) in Developer tools → Statistics, delete
+Remove the integration, delete the `mast_water:meter_<card>` statistic (and the `mast_water:cost_*` and
+`mast_water:meter_low_*` / `meter_high_*` statistics, if you used cost) in Developer tools → Statistics, delete
 `.storage/mast_water.<card>`, and add the integration again.
 
 ## Development
