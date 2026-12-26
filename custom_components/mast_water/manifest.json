@@ -8,6 +8,9 @@
     "@ohadlevy"
   ],
   "config_flow": true,
+  "connectivity": [
+    "cloud"
+  ],
   "dependencies": [
     "recorder"
   ],
