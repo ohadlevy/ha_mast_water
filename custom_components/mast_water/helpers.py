@@ -273,13 +273,47 @@ class CostPeriod:
 
 @dataclass(frozen=True)
 class CostAnchor:
-    """Where the cost statistic stopped: everything needed to continue it."""
+    """Where the cost statistics stopped: everything needed to continue them.
+
+    ``sum`` is the running cost total; the ``low_*`` and ``high_*`` fields are the
+    running usage (m3) and cost of each rate, for the per-rate statistics.
+    """
 
     day: date
     reading: float
     sum: float
     period_end: date
     period_usage: float
+    low_usage: float = 0.0
+    high_usage: float = 0.0
+    low_cost: float = 0.0
+    high_cost: float = 0.0
+
+
+@dataclass(frozen=True)
+class CostRow:
+    """One day of the cost statistics: running totals at the end of that day."""
+
+    start: datetime
+    total: float  # cost, ILS
+    low_usage: float  # m3 priced at the low rate
+    high_usage: float  # m3 priced at the high rate
+    low_cost: float
+    high_cost: float
+
+
+@dataclass(frozen=True)
+class Allowance:
+    """The low-rate allowance of the current billing period and how much is used."""
+
+    period_start: date  # first day of the period
+    period_end: date  # the period's closing reading (assumed until the bill arrives)
+    allowance: float
+    used: float
+
+    @property
+    def left(self) -> float:
+        return round(max(self.allowance - self.used, 0.0), 3)
 
 
 def _months(days: int) -> int:
@@ -334,15 +368,16 @@ def build_cost_rows(
     tariff: Tariff,
     periods: Sequence[BillingPeriod],
     anchor: CostAnchor | None,
-) -> tuple[list[StatRow], CostAnchor | None]:
-    """Price each day's usage with the two-tier tariff, as a running cost total.
+) -> tuple[list[CostRow], CostAnchor | None]:
+    """Price each day's usage with the two-tier tariff, as running totals.
 
     Usage is added up from the start of each billing period. Usage up to the
     period's allowance costs the low rate and anything above it the high rate.
+    Each row carries the running cost and the running usage and cost of each rate.
     Only readings after the anchor are emitted. Like ``build_rows`` the first
     reading without an anchor is the zero point, and a decrease adds nothing.
     """
-    rows: list[StatRow] = []
+    rows: list[CostRow] = []
     for r in readings:
         if anchor is not None and r.day <= anchor.day:
             continue
@@ -353,14 +388,49 @@ def build_cost_rows(
             delta = max(r.value - anchor.reading, 0.0)
             used = anchor.period_usage if anchor.period_end == period.end else 0.0
             low = min(delta, max(tariff.allowance(period.months) - used, 0.0))
-            cost = low * tariff.low_rate + (delta - low) * tariff.high_rate
+            high = delta - low
+            low_cost = low * tariff.low_rate
+            high_cost = high * tariff.high_rate
             anchor = CostAnchor(
-                r.day, r.value, anchor.sum + cost, period.end, used + delta
+                r.day,
+                r.value,
+                anchor.sum + low_cost + high_cost,
+                period.end,
+                used + delta,
+                anchor.low_usage + low,
+                anchor.high_usage + high,
+                anchor.low_cost + low_cost,
+                anchor.high_cost + high_cost,
             )
-        start = datetime(r.day.year, r.day.month, r.day.day, tzinfo=tz)
-        total = round(anchor.sum, 6)
-        rows.append(StatRow(start=start, state=total, sum=total))
+        rows.append(
+            CostRow(
+                start=datetime(r.day.year, r.day.month, r.day.day, tzinfo=tz),
+                total=round(anchor.sum, 6),
+                low_usage=round(anchor.low_usage, 6),
+                high_usage=round(anchor.high_usage, 6),
+                low_cost=round(anchor.low_cost, 6),
+                high_cost=round(anchor.high_cost, 6),
+            )
+        )
     return rows, anchor
+
+
+def current_allowance(
+    anchor: CostAnchor, tariff: Tariff, periods: Sequence[BillingPeriod], day: date
+) -> Allowance:
+    """The low-rate allowance of the billing period that ``day`` falls in.
+
+    Usage counts only when the anchor (the latest priced reading) is in the same
+    period; a period that has just started has used nothing yet.
+    """
+    period = cost_period(day, periods)
+    used = anchor.period_usage if anchor.period_end == period.end else 0.0
+    return Allowance(
+        period.start + timedelta(days=1),
+        period.end,
+        tariff.allowance(period.months),
+        round(used, 6),
+    )
 
 
 def cost_anchor_to_dict(anchor: CostAnchor) -> dict[str, Any]:
@@ -378,8 +448,31 @@ def cost_anchor_from_dict(data: Any) -> CostAnchor | None:
         return None
     day = _day(data.get("day"))
     period_end = _day(data.get("period_end"))
-    numbers = [_number(data.get(k)) for k in ("reading", "sum", "period_usage")]
+    numbers = [_number(data.get(k)) for k in _ANCHOR_NUMBERS]
+    # Anchors saved before the per-rate statistics lack their totals: treat them as
+    # unusable, so the history is priced again and the per-rate statistics get it too.
     if day is None or period_end is None or None in numbers:
         return None
-    reading, total, usage = numbers
-    return CostAnchor(day, reading, total, period_end, usage)  # type: ignore[arg-type]
+    reading, total, usage, low_usage, high_usage, low_cost, high_cost = numbers
+    return CostAnchor(
+        day,
+        reading,  # type: ignore[arg-type]
+        total,  # type: ignore[arg-type]
+        period_end,
+        usage,  # type: ignore[arg-type]
+        low_usage,  # type: ignore[arg-type]
+        high_usage,  # type: ignore[arg-type]
+        low_cost,  # type: ignore[arg-type]
+        high_cost,  # type: ignore[arg-type]
+    )
+
+
+_ANCHOR_NUMBERS = (
+    "reading",
+    "sum",
+    "period_usage",
+    "low_usage",
+    "high_usage",
+    "low_cost",
+    "high_cost",
+)

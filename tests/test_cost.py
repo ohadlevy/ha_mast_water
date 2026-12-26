@@ -15,6 +15,7 @@ from homeassistant.components.recorder.util import get_instance
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.components.recorder.common import (
@@ -45,6 +46,7 @@ from custom_components.mast_water.helpers import (
     cost_anchor_from_dict,
     cost_anchor_to_dict,
     cost_period,
+    current_allowance,
 )
 
 from .test_integration import (
@@ -131,7 +133,7 @@ def test_cost_splits_usage_at_the_allowance():
     # Period closes 08-18; the next one starts on 08-19 with nothing used yet.
     data = _days([100.0, 101.0, 105.0, 117.0, 121.0])
     rows, anchor = build_cost_rows(data, UTC, tariff, [bill(date(2026, 8, 18))], None)
-    assert [r.sum for r in rows] == pytest.approx(
+    assert [r.total for r in rows] == pytest.approx(
         [
             0.0,  # zero point
             10.0,  # 08-18: 1 m3, old period
@@ -140,9 +142,22 @@ def test_cost_splits_usage_at_the_allowance():
             190.0 + 4 * 20,  # 08-21: allowance used up
         ]
     )
-    assert all(r.state == r.sum for r in rows)
+    # Per rate: 1 + 4 + 10 m3 low, 2 + 4 m3 high.
+    assert [r.low_usage for r in rows] == pytest.approx([0, 1, 5, 15, 15])
+    assert [r.high_usage for r in rows] == pytest.approx([0, 0, 0, 2, 6])
+    assert [r.low_cost for r in rows] == pytest.approx([0, 10, 50, 150, 150])
+    assert [r.high_cost for r in rows] == pytest.approx([0, 0, 0, 40, 120])
+    assert all(r.total == pytest.approx(r.low_cost + r.high_cost) for r in rows)
     assert anchor == CostAnchor(
-        date(2026, 8, 21), 121.0, 270.0, date(2026, 10, 18), 20.0
+        date(2026, 8, 21),
+        121.0,
+        270.0,
+        date(2026, 10, 18),
+        20.0,
+        15.0,
+        6.0,
+        150.0,
+        120.0,
     )
 
 
@@ -156,7 +171,9 @@ def test_cost_continues_from_anchor_and_ignores_decreases():
         Reading(date(2026, 9, 3), 10.0),  # meter replaced: adds nothing
     ]
     rows, anchor = build_cost_rows(data, UTC, tariff, [bill(date(2026, 8, 18))], anchor)
-    assert [r.sum for r in rows] == pytest.approx([46.0, 46.0])
+    assert [r.total for r in rows] == pytest.approx([46.0, 46.0])
+    assert rows[-1].low_usage == pytest.approx(1.0)
+    assert rows[-1].high_usage == pytest.approx(1.0)
     assert rows[0].start == datetime(2026, 9, 2, tzinfo=UTC)
     assert anchor.reading == 10.0
     assert anchor.period_usage == pytest.approx(29.0)
@@ -171,12 +188,40 @@ def test_rate_changes_apply_forward():
         [bill(date(2026, 8, 18))],
         anchor,
     )
-    assert rows[0].sum == pytest.approx(51.0)
+    assert rows[0].total == pytest.approx(51.0)
+    assert rows[0].low_cost == pytest.approx(9.0)
+
+
+def test_allowance_left_in_the_current_period():
+    tariff = Tariff(4, 1.0, 3.0)  # 28 m3 per two-month period
+    bills = [bill(date(2026, 8, 18))]
+    anchor = CostAnchor(date(2026, 9, 1), 500.0, 42.0, date(2026, 10, 18), 10.5)
+    allowance = current_allowance(anchor, tariff, bills, date(2026, 9, 2))
+    assert allowance.period_start == date(2026, 8, 19)
+    assert allowance.period_end == date(2026, 10, 18)
+    assert allowance.allowance == pytest.approx(28.0)
+    assert allowance.used == pytest.approx(10.5)
+    assert allowance.left == pytest.approx(17.5)
+    # A new period has started since the latest reading: nothing used yet.
+    allowance = current_allowance(anchor, tariff, bills, date(2026, 10, 19))
+    assert allowance.period_start == date(2026, 10, 19)
+    assert allowance.used == 0.0
+    assert allowance.left == pytest.approx(28.0)
+    # Over the allowance: none left, never negative.
+    over = CostAnchor(date(2026, 9, 1), 500.0, 42.0, date(2026, 10, 18), 30.0)
+    assert current_allowance(over, tariff, bills, date(2026, 9, 2)).left == 0.0
 
 
 def test_cost_anchor_round_trip():
-    anchor = CostAnchor(date(2026, 9, 1), 500.5, 42.25, date(2026, 10, 18), 3.0)
+    anchor = CostAnchor(
+        date(2026, 9, 1), 500.5, 42.25, date(2026, 10, 18), 3.0, 4.0, 1.0, 40.0, 2.25
+    )
     assert cost_anchor_from_dict(cost_anchor_to_dict(anchor)) == anchor
+    # Saved before the per-rate statistics: priced again from scratch.
+    old = cost_anchor_to_dict(anchor)
+    for key in ("low_usage", "high_usage", "low_cost", "high_cost"):
+        del old[key]
+    assert cost_anchor_from_dict(old) is None
     assert cost_anchor_from_dict(None) is None
     assert cost_anchor_from_dict({"day": "2026-09-01"}) is None
 
@@ -211,8 +256,14 @@ def billing_patch():
 EXPECTED_COST = 3.336 * 10 + 7 * 10 + 1.528 * 20
 
 
-def _cost_calls(stats) -> list:
-    return [c for c in stats.call_args_list if c.args[1]["statistic_id"] == COST_ID]
+def _cost_calls(stats, stat_id: str = COST_ID) -> list:
+    return [c for c in stats.call_args_list if c.args[1]["statistic_id"] == stat_id]
+
+
+def _allowance_entity(hass: HomeAssistant) -> str | None:
+    return er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{CARD}_allowance_left"
+    )
 
 
 async def test_no_cost_statistic_without_residents(hass: HomeAssistant, hass_storage):
@@ -221,6 +272,7 @@ async def test_no_cost_statistic_without_residents(hass: HomeAssistant, hass_sto
         await setup_entry(hass, entry)
     assert entry.state is ConfigEntryState.LOADED
     assert not _cost_calls(stats)
+    assert _allowance_entity(hass) is None
 
 
 async def test_cost_statistic_imported_with_tariff(hass: HomeAssistant, hass_storage):
@@ -241,6 +293,33 @@ async def test_cost_statistic_imported_with_tariff(hass: HomeAssistant, hass_sto
     assert len(rows) == 12
     assert rows[0]["sum"] == 0.0
     assert rows[-1]["sum"] == pytest.approx(EXPECTED_COST)
+
+    # The same usage and cost, split by rate, as four more statistics.
+    expected = {
+        f"{DOMAIN}:meter_low_{CARD}": ("m³", 3.336 + 7),
+        f"{DOMAIN}:meter_high_{CARD}": ("m³", 1.528),
+        f"{DOMAIN}:cost_low_{CARD}": ("ILS", (3.336 + 7) * 10),
+        f"{DOMAIN}:cost_high_{CARD}": ("ILS", 1.528 * 20),
+    }
+    for stat_id, (unit, total) in expected.items():
+        (call,) = _cost_calls(stats, stat_id)
+        _, metadata, tier_rows = call.args
+        assert metadata["unit_of_measurement"] == unit
+        assert metadata["has_sum"] is True
+        assert len(tier_rows) == 12
+        assert tier_rows[0]["sum"] == 0.0
+        assert tier_rows[-1]["sum"] == pytest.approx(total)
+
+    # The current period started after the bill: 8.528 m3 used of the 7 m3 allowance.
+    state = hass.states.get(_allowance_entity(hass))
+    assert float(state.state) == 0.0
+    assert state.attributes["allowance"] == pytest.approx(7.0)
+    assert state.attributes["used"] == pytest.approx(8.528)
+    assert (
+        state.attributes["period_start"]
+        == (readings()[3].day + timedelta(days=1)).isoformat()
+    )
+
     stored = hass_storage[f"{DOMAIN}.{CARD}"]["data"]
     assert stored["cost"]["day"] == readings()[-1].day.isoformat()
     assert stored["day"] == readings()[-1].day.isoformat()  # meter anchor kept

@@ -110,6 +110,9 @@
       "billing_total_price": {
         "name": "Last billing period amount before VAT"
       },
+      "allowance_left": {
+        "name": "Low-rate water left this period"
+      },
       "token_expiry": {
         "name": "Access token expires"
       }
