@@ -200,6 +200,6 @@ and re-authentication inside a real Home Assistant with the MAST API mocked. Ren
 opaque-token rotation, failure handling, and credential binding to a meter:
 
 ```bash
-pip install pytest-homeassistant-custom-component
+pip install -r requirements-test.txt
 pytest
 ```
