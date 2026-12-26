@@ -1,4 +1,4 @@
-"""Shared fixtures. Run with: pip install pytest-homeassistant-custom-component && pytest"""
+"""Shared fixtures. Run with: pip install -r requirements-test.txt && pytest"""
 
 from unittest.mock import patch
 

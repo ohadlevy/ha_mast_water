@@ -1,4 +1,5 @@
-pytest-homeassistant-custom-component>=0.13.375
+# The bluetooth extra keeps habluetooth at the version Home Assistant uses; the fixtures need it.
+pytest-homeassistant[bluetooth]>=2026.12.3
 pytest-cov>=7.1.0
 pre-commit>=4.7.0
 ruff>=0.17.7
