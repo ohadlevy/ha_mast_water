@@ -125,7 +125,7 @@ pick the water card; to change them later, open **Settings → Devices & service
 - **Residents**: the number of residents shown on your bill. Some households get a larger allowance (for
   example with certain disability benefits); the bill shows that as more residents. `0` turns cost off.
 - **Low rate** and **High rate** (ILS per m³, VAT and sewage included). The defaults are the national rates
-  from January 2026, 8.51 and 15.62. The rates change from time to time; the Water Authority lists the current
+  from January 2027, 9.00 and 16.52. The rates change from time to time; the Water Authority lists the current
   ones on its [rates page](https://www.gov.il/he/pages/rates_general1). Update them here when they change.
 
 For each day the integration adds up your usage since the start of the current billing period. Usage up to
@@ -138,6 +138,8 @@ When cost is first turned on, the meter history already imported is priced too. 
 from the next imported day; earlier days keep the price they were imported with. Setting residents to 0 and
 back again deletes the cost statistics and prices the meter history again from zero, using the current rates.
 Upgrading from 0.7.0 does the same once, so that the per-rate statistics get the history too.
+To keep earlier usage at the earlier rates, upgrade (or turn cost on) with the old rates first, and enter the
+new ones once the cost history shows up in the Energy dashboard.
 Only the last two years of meter history are repriced, so on an older install the cost history then starts
 two years back.
 
