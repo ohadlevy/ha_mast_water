@@ -53,7 +53,9 @@ from .const import (
     UPDATE_INTERVAL,
 )
 from .helpers import (
+    Allowance,
     BillingPeriod,
+    CostAnchor,
     Reading,
     Tariff,
     billing_from_dict,
@@ -62,6 +64,7 @@ from .helpers import (
     build_rows,
     cost_anchor_from_dict,
     cost_anchor_to_dict,
+    current_allowance,
     token_expiry,
     token_issued,
 )
@@ -87,6 +90,7 @@ class MastData:
     renewals: int = 0
     billing: BillingPeriod | None = None  # the latest billed period, if known
     billing_history: tuple[BillingPeriod, ...] = ()  # all billed periods, oldest first
+    allowance: Allowance | None = None  # low-rate allowance, while cost is on
 
 
 def statistic_id(card: str) -> str:
@@ -97,6 +101,18 @@ def statistic_id(card: str) -> str:
 def cost_statistic_id(card: str) -> str:
     """External statistic id of the water cost, for the Energy dashboard."""
     return f"{DOMAIN}:cost_{card}"
+
+
+# Per-rate statistics: the same usage and cost, split at the low-rate allowance, so the
+# Energy dashboard can show the two rates as two water sources in their own colours.
+def tier_statistic_ids(card: str) -> dict[str, str]:
+    """External statistic ids of the usage and cost of each rate."""
+    return {
+        "low_usage": f"{DOMAIN}:meter_low_{card}",
+        "high_usage": f"{DOMAIN}:meter_high_{card}",
+        "low_cost": f"{DOMAIN}:cost_low_{card}",
+        "high_cost": f"{DOMAIN}:cost_high_{card}",
+    }
 
 
 def _statistic_metadata(
@@ -126,6 +142,24 @@ def _cost_metadata(card: str) -> StatisticMetaData:
     return _statistic_metadata(
         cost_statistic_id(card), "MAST water cost", COST_UNIT, None
     )
+
+
+def _tier_metadata(card: str) -> dict[str, StatisticMetaData]:
+    ids = tier_statistic_ids(card)
+    return {
+        "low_usage": _statistic_metadata(
+            ids["low_usage"], "MAST water meter (low rate)", "m³", "volume"
+        ),
+        "high_usage": _statistic_metadata(
+            ids["high_usage"], "MAST water meter (high rate)", "m³", "volume"
+        ),
+        "low_cost": _statistic_metadata(
+            ids["low_cost"], "MAST water cost (low rate)", COST_UNIT, None
+        ),
+        "high_cost": _statistic_metadata(
+            ids["high_cost"], "MAST water cost (high rate)", COST_UNIT, None
+        ),
+    }
 
 
 def tariff_from_options(options: Mapping[str, Any]) -> Tariff | None:
@@ -483,14 +517,22 @@ class MastCoordinator(DataUpdateCoordinator[MastData]):
             "Reimported %d MAST statistics rows to repair date boundaries", len(rows)
         )
 
+    @property
+    def cost_enabled(self) -> bool:
+        """Whether a tariff is set, i.e. the cost statistics are imported."""
+        return self._tariff is not None and not self.billing_only
+
     async def _import_cost(
         self,
         stored: dict,
         readings: list[Reading],
         periods: tuple[BillingPeriod, ...],
         today: date,
-    ) -> None:
-        """Import the cost statistic: each day's usage priced with the tiered tariff.
+    ) -> CostAnchor | None:
+        """Import the cost statistics: each day's usage priced with the tiered tariff.
+
+        Besides the total cost, the usage and cost of each rate get a statistic of
+        their own. The returned anchor is the latest priced day (None while off).
 
         On the first run with a tariff the meter history already in the recorder is
         priced too, so the cost has the same history as the meter. Rate changes apply
@@ -502,7 +544,7 @@ class MastCoordinator(DataUpdateCoordinator[MastData]):
         if self._tariff is None:
             if stored.pop("cost", None) is not None:
                 await self._store.async_save(stored)
-            return
+            return None
         anchor = cost_anchor_from_dict(stored.get("cost"))
         if anchor is None or anchor.day < readings[0].day:
             since = anchor.day if anchor else today - timedelta(days=BACKFILL_DAYS)
@@ -515,21 +557,37 @@ class MastCoordinator(DataUpdateCoordinator[MastData]):
             readings = older + readings
         if anchor is None:
             get_instance(self.hass).async_clear_statistics(
-                [cost_statistic_id(self._card)]
+                [
+                    cost_statistic_id(self._card),
+                    *tier_statistic_ids(self._card).values(),
+                ]
             )
-        rows, anchor = build_cost_rows(
+        rows, new_anchor = build_cost_rows(
             readings, dt_util.DEFAULT_TIME_ZONE, self._tariff, periods, anchor
         )
-        if not rows or anchor is None:
-            return
+        if not rows or new_anchor is None:
+            return anchor
+        anchor = new_anchor
         async_add_external_statistics(
             self.hass,
             _cost_metadata(self._card),
-            [StatisticData(start=r.start, state=r.state, sum=r.sum) for r in rows],
+            [StatisticData(start=r.start, state=r.total, sum=r.total) for r in rows],
         )
+        for field, metadata in _tier_metadata(self._card).items():
+            async_add_external_statistics(
+                self.hass,
+                metadata,
+                [
+                    StatisticData(
+                        start=r.start, state=getattr(r, field), sum=getattr(r, field)
+                    )
+                    for r in rows
+                ],
+            )
         stored["cost"] = cost_anchor_to_dict(anchor)
         await self._store.async_save(stored)
         _LOGGER.debug("Imported %d cost rows up to %s", len(rows), anchor.day)
+        return anchor
 
     async def _fetch_billing(
         self, *, strict: bool = False
@@ -671,8 +729,11 @@ class MastCoordinator(DataUpdateCoordinator[MastData]):
         )
         history = await self._fetch_billing()
         self._persist_renewed_token()
+        allowance = None
         try:
-            await self._import_cost(stored, readings, history, today)
+            cost_anchor = await self._import_cost(stored, readings, history, today)
+            if cost_anchor is not None and self._tariff is not None:
+                allowance = current_allowance(cost_anchor, self._tariff, history, today)
         except Exception:
             # The cost is an extra: it must never break the meter statistic or sensors.
             _LOGGER.exception("Could not import the MAST water cost statistic")
@@ -685,4 +746,5 @@ class MastCoordinator(DataUpdateCoordinator[MastData]):
             self._renewals,
             history[-1] if history else None,
             history,
+            allowance,
         )
