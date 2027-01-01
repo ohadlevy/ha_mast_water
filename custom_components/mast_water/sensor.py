@@ -80,6 +80,15 @@ SENSORS: tuple[MastSensorDescription, ...] = (
         suggested_display_precision=2,
         value_fn=lambda d: d.billing.total_price if d.billing else None,
     ),
+    # Low-rate water left in the current billing period, while cost tracking is on.
+    MastSensorDescription(
+        key="allowance_left",
+        translation_key="allowance_left",
+        device_class=SensorDeviceClass.WATER,
+        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        suggested_display_precision=3,
+        value_fn=lambda d: d.allowance.left if d.allowance else None,
+    ),
     MastSensorDescription(
         key="token_expiry",
         translation_key="token_expiry",
@@ -102,6 +111,7 @@ async def async_setup_entry(
         for desc in SENSORS
         # Billing-only corporations have no daily readings to show.
         if not (coordinator.billing_only and desc.key in DAILY_SENSOR_KEYS)
+        and (desc.key != "allowance_left" or coordinator.cost_enabled)
     )
 
 
@@ -136,13 +146,29 @@ class MastSensor(CoordinatorEntity[MastCoordinator], SensorEntity):
         if self.entity_description.key.startswith("billing_"):
             data = self.coordinator.data
             return super().available and data is not None and data.billing is not None
+        if self.entity_description.key == "allowance_left":
+            data = self.coordinator.data
+            return super().available and data is not None and data.allowance is not None
         return super().available
 
     @property
     def extra_state_attributes(self) -> dict[str, object] | None:
-        """Token sensor: issue time and renewals. Billing end: period details."""
+        """Token sensor: issue time and renewals. Billing end: period details.
+
+        Allowance left: the period it is counted in, its allowance and the usage.
+        """
         key = self.entity_description.key
         data = self.coordinator.data
+        if key == "allowance_left":
+            allowance = data.allowance if data else None
+            if allowance is None:
+                return None
+            return {
+                "period_start": allowance.period_start.isoformat(),
+                "period_end": allowance.period_end.isoformat(),
+                "allowance": allowance.allowance,
+                "used": allowance.used,
+            }
         if key == "billing_period_end":
             period = data.billing if data else None
             if period is None:
