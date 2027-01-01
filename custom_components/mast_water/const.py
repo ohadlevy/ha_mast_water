@@ -24,10 +24,10 @@ CONF_BILLING_ONLY = "billing_only"
 CONF_RESIDENTS = "residents"
 CONF_LOW_RATE = "low_rate"
 CONF_HIGH_RATE = "high_rate"
-# National household rates from January 2026 (ILS per m3, VAT and sewage included),
+# National household rates from January 2027 (ILS per m3, VAT and sewage included),
 # used only as defaults: users update them in the options when the rates change.
-DEFAULT_LOW_RATE = 8.51
-DEFAULT_HIGH_RATE = 15.62
+DEFAULT_LOW_RATE = 9.00
+DEFAULT_HIGH_RATE = 16.52
 COST_UNIT = "ILS"
 # The Water Authority's page listing the current national rates.
 RATES_URL = "https://www.gov.il/he/pages/rates_general1"
